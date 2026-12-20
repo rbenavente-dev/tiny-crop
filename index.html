@@ -2,545 +2,827 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Tiny-crop</title>
     <link rel="icon" type="image/png" href="tiny-crop.png">
-    
+
+    <!-- PDF.js 5.7.284 (legacy build, empaquetado como script clásico para que funcione también abriendo el archivo localmente).
+         El worker se carga en la página y PDF.js lo usa en el hilo principal. -->
     <script src="pdf.min.js"></script>
+    <script src="pdf.worker.min.js"></script>
     <script src="pdf-lib.min.js"></script>
     <script src="FileSaver.min.js"></script>
-    
+
     <style>
-        body { font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; background: #1a1a1a; color: #e0e0e0; margin: 0; min-height: 100vh; padding: 20px; }
-        .container { width: 90%; max-width: 900px; text-align: center; margin-top: 20px; }
-        h1 { color: #00ffcc; margin-bottom: 30px; text-shadow: 0 0 10px rgba(0,255,204,0.3); }
+        body { font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; background: #1a1a1a; color: #e0e0e0; margin: 0; min-height: 100vh; padding: 20px; box-sizing: border-box; }
+        .container { width: 90%; max-width: 900px; text-align: center; margin-top: 10px; }
+        h1 { color: #00ffcc; margin: 10px 0 30px; text-shadow: 0 0 10px rgba(0,255,204,0.3); }
         .step { background: #252525; border-radius: 12px; padding: 25px; margin-bottom: 20px; border: 2px solid #333; transition: all 0.3s; }
         .step.active { border-color: #00ffcc; box-shadow: 0 0 20px rgba(0,255,204,0.1); }
         .step-title { font-size: 1.3em; font-weight: bold; color: #00ffcc; margin-bottom: 15px; display: flex; align-items: center; justify-content: center; gap: 10px; }
         .step-number { background: #00ffcc; color: #1a1a1a; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: bold; }
-        
-        /* Estilos Info-Box */
+
+        #lang-switch { align-self: flex-end; display: flex; gap: 4px; }
+        #lang-switch button { background: #2a2a2a; color: #aaa; border: 1px solid #444; border-radius: 5px; padding: 6px 12px; cursor: pointer; font-weight: bold; }
+        #lang-switch button.active { background: #00ffcc; color: #1a1a1a; border-color: #00ffcc; }
+
         .info-box { background: #1e2a27; border-left: 4px solid #00ffcc; padding: 20px; margin: 20px 0; border-radius: 8px; text-align: left; line-height: 1.5; }
         .info-box h2 { color: #00ffcc; font-size: 1.1em; margin-top: 0; display: flex; align-items: center; gap: 8px; }
         .info-box ul { margin: 10px 0; padding-left: 20px; font-size: 0.9em; color: #bbb; }
         .info-box li { margin-bottom: 8px; }
         .info-box strong { color: #fff; }
+        .warning-box { background: #2e2716; border-left: 4px solid #ffb020; padding: 14px 18px; margin: 16px 0; border-radius: 8px; text-align: left; font-size: 0.9em; line-height: 1.5; color: #e8d9b5; white-space: pre-line; }
+        .warning-box strong { color: #ffcc66; }
 
-        #drop-zone { padding: 40px; border: 3px dashed #444; border-radius: 15px; background: #2a2a2a; transition: all 0.3s; cursor: pointer; }
-        #drop-zone:hover { border-color: #00ffcc; background: #2d3533; }
-        
+        #drop-zone { display: block; padding: 40px; border: 3px dashed #444; border-radius: 15px; background: #2a2a2a; transition: all 0.3s; cursor: pointer; }
+        #drop-zone:hover, #drop-zone.dragover { border-color: #00ffcc; background: #2d3533; }
+
         #file-list { margin: 20px 0; text-align: left; background: #222; border-radius: 8px; max-height: 150px; overflow-y: auto; padding: 10px; display: none; }
         .file-item { font-size: 0.85em; padding: 5px; border-bottom: 1px solid #333; color: #00ffcc; }
-        
+        #load-messages { font-size: 0.85em; color: #ff8080; text-align: left; margin: 10px 0; white-space: pre-line; }
+
         .btn { padding: 12px 25px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; margin: 5px; transition: all 0.2s; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .btn-primary { background: #00ffcc; color: #1a1a1a; }
-        .btn-success { background: #44ff44; color: #1a1a1a; }
         .btn-skip { background: #555; color: white; }
         .btn-next { background: #00aaff; color: #1a1a1a; }
-        
-        #work-area { display: none; width: 100%; flex-direction: column; align-items: center; margin-top: 20px; }
-        #canvas-container { position: relative; border: 1px solid #444; cursor: crosshair; box-shadow: 0 10px 30px rgba(0,0,0,0.5); margin-bottom: 20px; background: white; max-width: 100%; overflow: auto; }
-        #selection-box { position: absolute; border: 2px dashed #00ffcc; background: rgba(0, 255, 204, 0.2); display: none; pointer-events: none; }
-        #first-crop-box { position: absolute; border: 2px solid #00ffcc; background: rgba(0, 255, 204, 0.15); display: none; pointer-events: none; }
+        .btn-small { padding: 8px 14px; }
 
-        /* Barra de progreso */
+        .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+        .toolbar-group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+        .option-row { display: flex; align-items: center; gap: 16px; font-size: 0.9em; color: #ccc; flex-wrap: wrap; margin-bottom: 10px; }
+        .option-row .option-label { color: #aaa; font-size: 0.85em; min-width: 140px; text-align: left; }
+        .option-row label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+        .option-row input[type="radio"] { accent-color: #00ffcc; cursor: pointer; }
+
+        #work-area { width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: 20px; }
+        #canvas-container { position: relative; border: 1px solid #444; cursor: crosshair; box-shadow: 0 10px 30px rgba(0,0,0,0.5); margin-bottom: 20px; background: white; max-width: 100%; max-height: 75vh; overflow: auto; }
+        #pdfCanvas { display: block; touch-action: none; user-select: none; }
+        #selection-box, .pending-box { position: absolute; pointer-events: none; box-sizing: border-box; }
+        #selection-box { display: none; border: 2px dashed #00ffcc; background: rgba(0, 255, 204, 0.2); }
+        .pending-box { border: 2px solid #00ffcc; background: rgba(0, 255, 204, 0.15); }
+        .pending-box span { position: absolute; top: -2px; left: -2px; background: #00ffcc; color: #1a1a1a; font: bold 11px sans-serif; padding: 1px 5px; }
+        /* Modo "eliminar": recuadros en rojo / negro */
+        .mode-remove #selection-box { border-color: #ff5050; background: rgba(0, 0, 0, 0.45); }
+        .mode-remove .pending-box { border-color: #ff5050; background: rgba(0, 0, 0, 0.75); }
+        .mode-remove .pending-box span { background: #ff5050; color: white; }
+
         #progress-container { width: 100%; margin-bottom: 16px; }
         #progress-label { font-size: 0.85em; color: #00ffcc; margin-bottom: 6px; text-align: left; }
         #progress-bar-track { width: 100%; height: 8px; background: #333; border-radius: 4px; overflow: hidden; }
         #progress-bar-fill { height: 100%; background: #00ffcc; border-radius: 4px; transition: width 0.4s ease; width: 0%; }
 
-        /* Radio buttons de recortes */
-        .crop-mode-selector { display: flex; align-items: center; gap: 16px; font-size: 0.9em; color: #ccc; }
-        .crop-mode-selector label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
-        .crop-mode-selector input[type="radio"] { accent-color: #00ffcc; cursor: pointer; }
-
-        /* Indicador de estado de recorte */
         #crop-status { font-size: 0.85em; color: #888; margin-bottom: 10px; min-height: 1.2em; transition: color 0.3s; }
-        #crop-status.has-first { color: #00ffcc; }
+        #crop-status.has-boxes { color: #00ffcc; }
+        .mode-remove #crop-status.has-boxes { color: #ff8080; }
 
-        .input-group { margin: 15px 0; text-align: left; }
-        .input-group label { display: block; margin-bottom: 8px; color: #00ffcc; font-weight: bold; }
-        .input-group input, .input-group textarea { width: 100%; padding: 12px; border: 2px solid #444; border-radius: 5px; background: #2a2a2a; color: #e0e0e0; font-family: inherit; box-sizing: border-box; }
-        
-        #gemini-response { background: #2a2a2a; border: 2px solid #444; border-radius: 8px; padding: 20px; margin-top: 20px; text-align: left; white-space: pre-wrap; line-height: 1.6; }
+        #review-summary { font-size: 0.9em; color: #aaa; margin-bottom: 12px; text-align: left; }
+        #review-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; max-height: 420px; overflow-y: auto; padding: 4px; }
+        .review-item { background: #1e1e1e; border: 1px solid #3a3a3a; border-radius: 6px; padding: 6px; font-size: 0.75em; color: #999; }
+        .review-item img { width: 100%; background: white; display: block; margin-bottom: 4px; }
+
         .hidden { display: none !important; }
-        #loading-spinner { border: 4px solid #333; border-top: 4px solid #00ffcc; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 20px auto; display: none; }
-        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     </style>
 </head>
 <body>
 
+    <div id="lang-switch" role="group" aria-label="Idioma / Language">
+        <button type="button" data-lang="es">ES</button>
+        <button type="button" data-lang="en">EN</button>
+    </div>
+
     <h1><img src="tiny-crop.png" alt="Tiny-crop logo" style="height: 1.1em; vertical-align: middle; margin-right: 8px;">Tiny-crop</h1>
 
     <div class="container">
+        <!-- PASO 1 -->
         <div class="step active" id="step1">
-            <div class="step-title"><span class="step-number">1</span> Cargar Originales</div>
-            
+            <div class="step-title"><span class="step-number">1</span> <span data-i18n="step1Title"></span></div>
+
             <div class="info-box">
-                <h2>🛡️ ¿Cómo funciona tiny-crop?</h2>
-                <p>Selecciona fragmentos específicos de documentos PDF para su posterior análisis con grandes modelos de lenguaje (LLMs). Tiny-crop elimina el resto de manera local y segura.</p>
+                <h2 data-i18n="infoTitle"></h2>
+                <p data-i18n="infoIntro"></p>
                 <ul>
-                    <li><strong>Privacidad:</strong> Lo que no seleccionas es destruido físicamente. Al convertir el recorte en una imagen, se eliminan las capas de texto ocultas y metadatos originales.</li>
-                    <li><strong>Listo para el LLM:</strong> El resultado es legible para motores de visión (OCR), sin exponer datos sensibles.</li>
-                    <li><strong>Procesamiento Local:</strong> Todo ocurre en tu navegador. Tus originales nunca salen de tu equipo.</li>
-                    <li><strong>Destino:</strong> archivo PDF único con todos los recortes, que puede ser descargado o enviado directamente al LLM con un prompt (opcional, requiere clave API)</li>
-                    <li><strong>Limitación:</strong> Hasta dos recuadros por página. El archivo final es rasterizado (no tendrá texto seleccionable) y pierde un poco de calidad visual, pero la IA lo leerá perfectamente.</li>                                       
+                    <li data-i18n-html="infoKeep"></li>
+                    <li data-i18n-html="infoRemove"></li>
+                    <li data-i18n-html="infoRaster"></li>
+                    <li data-i18n-html="infoLocal"></li>
+                    <li data-i18n-html="infoLimit"></li>
                 </ul>
             </div>
 
-            <div id="drop-zone"><p>📁 Arrastra tus archivos PDF aquí o haz clic. Cuando finalices presiona "Iniciar Anonimización". </p></div>
+            <div class="warning-box" data-i18n-html="warnMain"></div>
+
+            <label id="drop-zone" for="fileInput" tabindex="0"><p data-i18n="dropText"></p></label>
+            <input type="file" id="fileInput" accept="application/pdf,.pdf" multiple class="visually-hidden">
+            <div id="lib-error" class="warning-box hidden" style="border-left-color:#ff5050; color:#ffb3b3;"></div>
             <div id="file-list"></div>
+            <div id="load-messages"></div>
             <div id="actions" class="hidden">
-                <button class="btn btn-primary" id="startBtn">Iniciar Anonimización</button>
+                <button class="btn btn-primary" id="startBtn" data-i18n="startBtn"></button>
+                <button class="btn btn-skip" id="clearFilesBtn" data-i18n="clearBtn"></button>
             </div>
         </div>
 
+        <!-- PASO 2 -->
         <div class="step hidden" id="step2">
-            <!-- Fila superior: título + zoom + omitir -->
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-                <div class="step-title" style="margin-bottom: 0;"><span class="step-number">2</span> Recorte de Alta Densidad</div>
-                <div style="display: flex; gap: 6px; align-items: center;">
-                    <button class="btn btn-primary" id="zoomOutBtn" style="padding: 8px 14px;">🔍-</button>
-                    <button class="btn btn-primary" id="zoomInBtn" style="padding: 8px 14px;">🔍+</button>
-                    <button class="btn btn-skip" id="skipPageBtn" style="padding: 8px 14px;">Omitir Página</button>
-                    <button class="btn btn-next hidden" id="nextPageBtn" style="padding: 8px 14px;">Siguiente Página →</button>
+            <div class="toolbar">
+                <div class="step-title" style="margin-bottom: 0;"><span class="step-number">2</span> <span data-i18n="step2Title"></span></div>
+                <div class="toolbar-group">
+                    <button class="btn btn-primary btn-small" id="zoomOutBtn" data-i18n-title="zoomOut">🔍-</button>
+                    <button class="btn btn-primary btn-small" id="zoomInBtn" data-i18n-title="zoomIn">🔍+</button>
+                    <button class="btn btn-skip btn-small" id="undoBtn" data-i18n="undoBtn" disabled></button>
+                    <button class="btn btn-skip btn-small" id="skipPageBtn" data-i18n="skipBtn"></button>
+                    <button class="btn btn-next btn-small hidden" id="nextPageBtn"></button>
                 </div>
             </div>
 
-            <!-- Fila: radio buttons de modo de recorte -->
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-                <div class="crop-mode-selector">
-                    <span style="color: #aaa; font-size: 0.85em;">Recortes por página:</span>
-                    <label><input type="radio" name="cropMode" value="1" checked> 1 recorte</label>
-                    <label><input type="radio" name="cropMode" value="2"> 2 recortes</label>
-                </div>
+            <div class="option-row">
+                <span class="option-label" data-i18n="actionLabel"></span>
+                <label><input type="radio" name="cropAction" value="keep" checked> <span data-i18n="actionKeep"></span></label>
+                <label><input type="radio" name="cropAction" value="remove"> <span data-i18n="actionRemove"></span></label>
+            </div>
+            <div class="option-row">
+                <span class="option-label" data-i18n="boxesLabel"></span>
+                <label><input type="radio" name="cropMode" value="1" checked> 1</label>
+                <label><input type="radio" name="cropMode" value="2"> 2</label>
+                <label><input type="radio" name="cropMode" value="3"> 3</label>
             </div>
 
-            <!-- Barra de progreso -->
             <div id="progress-container">
-                <div id="progress-label">Página 1 de 1</div>
-                <div id="progress-bar-track">
-                    <div id="progress-bar-fill"></div>
-                </div>
+                <div id="progress-label"></div>
+                <div id="progress-bar-track"><div id="progress-bar-fill"></div></div>
             </div>
 
-            <!-- Indicador de estado del recorte actual -->
-            <div id="crop-status">Dibuja un recuadro sobre la información que deseas conservar.</div>
+            <div id="crop-status"></div>
 
             <div id="work-area">
                 <div id="canvas-container">
                     <canvas id="pdfCanvas"></canvas>
                     <div id="selection-box"></div>
-                    <div id="first-crop-box"></div>
                 </div>
             </div>
         </div>
 
+        <!-- PASO 3 -->
         <div class="step hidden" id="step3">
-
-            <!-- SECCIÓN 3: Descargar PDF -->
-            <div class="step-title"><span class="step-number">3</span> Descargar PDF Generado</div>
-            <p style="font-size: 0.9em; color: #aaa; margin-bottom: 15px; text-align: left;">Puedes usar este archivo con el LLM de tu preferencia de manera segura (legible y sin metadatos).</p>
-            <button class="btn btn-primary" id="downloadBtn">💾 Guardar PDF Limpio</button>
-
-            <hr style="border: none; border-top: 1px solid #333; margin: 25px 0;">
-
-            <!-- SECCIÓN 4: Enviar al LLM -->
-            <div class="step-title"><span class="step-number">4</span> OPCIONAL: Enviar Directamente al LLM </div>
-            <div class="input-group">
-                <label>🔑 API Key (Gemini):</label>
-                <input type="password" id="apiKeyInput" placeholder="Introduce tu clave API de Google..." />
-            </div>
-            <div class="input-group">
-                <label>🤖 Modelo:</label>
-                <select id="modelSelect" style="width: 100%; padding: 12px; border: 2px solid #444; border-radius: 5px; background: #2a2a2a; color: #e0e0e0; font-family: inherit; box-sizing: border-box;">
-                    <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
-                    <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite</option>
-                </select>
-            </div>
-            <div class="input-group">
-                <label>💬 Prompt de análisis:</label>
-                <div id="prompt-drop-zone" style="padding: 12px 16px; border: 2px dashed #444; border-radius: 5px; background: #222; color: #888; font-size: 0.85em; margin-bottom: 8px; cursor: pointer; transition: all 0.3s;" ondragover="event.preventDefault(); this.style.borderColor='#00ffcc';" ondragleave="this.style.borderColor='#444';" ondrop="handlePromptDrop(event)">
-                    📄 Arrastra un archivo .txt con tu prompt, o <span style="color:#00ffcc; text-decoration: underline;" onclick="document.getElementById('promptFileInput').click()">selecciona uno</span>
-                </div>
-                <input type="file" id="promptFileInput" accept=".txt" style="display:none;" onchange="handlePromptFile(this.files[0])">
-                <textarea id="promptInput" rows="4">Analiza el contenido de estos fragmentos de documentos y extrae la información relevante en un formato estructurado.</textarea>
-            </div>
-            <button class="btn btn-success" id="sendBtn">🚀 Enviar a Gemini</button>
-            <div id="loading-spinner"></div>
-            <div id="response-area" class="hidden">
-                <div class="step-title" style="margin-top: 20px; font-size: 1.1em;"><span>5</span> Resultado</div>
-                <textarea id="gemini-response" rows="20" style="width: 100%; padding: 15px; border: 2px solid #444; border-radius: 8px; background: #2a2a2a; color: #e0e0e0; font-family: inherit; box-sizing: border-box; resize: vertical; line-height: 1.6;"></textarea>
-            </div>
+            <div class="step-title"><span class="step-number">3</span> <span data-i18n="step3Title"></span></div>
+            <div class="warning-box" style="margin-top: 0;" data-i18n="reviewWarn"></div>
+            <div id="review-summary"></div>
+            <div id="review-grid"></div>
+            <button class="btn btn-primary" id="downloadBtn" data-i18n="downloadBtn"></button>
 
             <hr style="border: none; border-top: 1px solid #333; margin: 25px 0;">
 
-            <!-- SECCIÓN 5: Navegación -->
-            <button class="btn btn-skip" id="recropBtn">✂️ Volver a Recortar</button>
-            <button class="btn btn-skip" id="newFileBtn">📁 Nuevo Archivo</button>
-
+            <button class="btn btn-skip" id="recropBtn" data-i18n="recropBtn"></button>
+            <button class="btn btn-skip" id="newFileBtn" data-i18n="newFileBtn"></button>
         </div>
     </div>
 
     <script>
-        pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+        // =====================================================================
+        // Traducciones
+        // =====================================================================
+        const I18N = {
+            es: {
+                step1Title: 'Cargar originales',
+                infoTitle: '🛡️ ¿Cómo funciona tiny-crop?',
+                infoIntro: 'Prepara fragmentos de documentos PDF para analizarlos con grandes modelos de lenguaje (LLMs), sin exponer información que no corresponde. Puedes trabajar de dos formas:',
+                infoKeep: '<strong>Conservar lo seleccionado:</strong> solo lo que encuadras pasa al PDF final; el resto de la página se descarta.',
+                infoRemove: '<strong>Eliminar lo seleccionado:</strong> lo que encuadras se tapa en negro y se conserva el resto de la página.',
+                infoRaster: '<strong>Sin rastros:</strong> el resultado se convierte en imagen (200 ppp), por lo que desaparecen las capas de texto ocultas, el contenido tapado y los metadatos del documento original.',
+                infoLocal: '<strong>Procesamiento local:</strong> todo ocurre en tu navegador. Ningún archivo se envía a ningún servidor.',
+                infoLimit: '<strong>Limitaciones:</strong> hasta tres recuadros por página. El PDF final es una imagen (sin texto seleccionable).',
+                warnMain: '<strong>⚠️ Revisa siempre el resultado.</strong> Al <em>conservar</em>, todo lo que quede dentro del recuadro se mantiene (nombres, ID, fechas, firmas). Al <em>eliminar</em>, todo lo que no tapes se mantiene: un dato que se te escape quedará visible.',
+                dropText: '📁 Arrastra tus archivos PDF aquí o haz clic para seleccionarlos. Cuando termines, presiona "Comenzar".',
+                startBtn: 'Comenzar',
+                loadingBtn: 'Cargando…',
+                clearBtn: 'Vaciar lista',
+                step2Title: 'Seleccionar zonas',
+                zoomIn: 'Acercar', zoomOut: 'Alejar',
+                undoBtn: '↶ Deshacer recuadro',
+                skipBtn: 'Omitir página',
+                nextKeep: 'Siguiente página →',
+                nextRemove: 'Guardar página →',
+                actionLabel: 'Acción:',
+                actionKeep: 'Conservar lo seleccionado',
+                actionRemove: 'Eliminar lo seleccionado',
+                boxesLabel: 'Recuadros por página:',
+                progress: (i, n, file, p) => `Página ${i} de ${n} — ${file}, pág. ${p}`,
+                statusKeep: (k, n) => n === 1
+                    ? 'Dibuja un recuadro sobre la información que deseas conservar.'
+                    : `Dibuja hasta ${n} recuadros sobre lo que deseas conservar (${k}/${n}). Presiona "Siguiente página" para continuar con los que tengas.`,
+                statusRemove: (k, n) => `Dibuja hasta ${n} recuadro${n > 1 ? 's' : ''} sobre los datos que deseas eliminar (${k}/${n}). Presiona "Guardar página" para continuar con los que tengas; sin recuadros, la página se guarda completa.`,
+                step3Title: 'Revisar y descargar',
+                reviewWarn: 'Revisa cada página: lo que ves aquí es exactamente lo que contendrá el PDF.',
+                summary: (c, p, mb) => `${c} página(s) generada(s) a partir de ${p} página(s) revisada(s) · ${mb} MB`,
+                noResults: 'No se generó ninguna página. Vuelve a recortar o carga otro archivo.',
+                labelPage: (file, p) => `${file} — pág. ${p}`,
+                labelKeep: n => n > 1 ? ` (${n} recortes)` : '',
+                labelRemove: n => n === 0 ? ' (completa)' : ` (${n} zona${n > 1 ? 's' : ''} eliminada${n > 1 ? 's' : ''})`,
+                downloadBtn: '💾 Guardar PDF',
+                recropBtn: '✂️ Volver a recortar',
+                newFileBtn: '📁 Nuevo archivo',
+                ignoredNotPdf: name => `Ignorado (no es PDF): ${name}`,
+                errPassword: 'está protegido con contraseña',
+                errOpen: 'no se pudo abrir (¿archivo dañado?)',
+                confirmContinue: (n, list) => `No se pudieron abrir ${n} archivo(s):\n\n${list}\n\n¿Continuar con el resto?`,
+                errCrop: 'No se pudo generar la imagen de esta página. Intenta de nuevo.',
+                libError: (libs, extra) => `⛔ No se pudo cargar: ${libs}. Verifica que estos archivos estén en la misma carpeta que index.html y que tu navegador esté actualizado.` + (extra ? `\nDetalle: ${extra}` : ''),
+                libOld: v => `pdf.min.js actualizado (se encontró la versión ${v})`,
+                outputName: 'tiny-crop_resultado.pdf',
+                githubLink: 'Ver en GitHub',
+            },
+            en: {
+                step1Title: 'Load originals',
+                infoTitle: '🛡️ How does tiny-crop work?',
+                infoIntro: 'Prepare parts of PDF documents for analysis with large language models (LLMs) without exposing information that shouldn\'t be shared. There are two ways to work:',
+                infoKeep: '<strong>Keep selection:</strong> only what you frame goes into the final PDF; the rest of the page is discarded.',
+                infoRemove: '<strong>Remove selection:</strong> what you frame is blacked out and the rest of the page is kept.',
+                infoRaster: '<strong>No traces:</strong> the result is converted to an image (200 dpi), so hidden text layers, covered content and the original document\'s metadata are gone.',
+                infoLocal: '<strong>Local processing:</strong> everything happens in your browser. No file is sent to any server.',
+                infoLimit: '<strong>Limitations:</strong> up to three boxes per page. The final PDF is an image (no selectable text).',
+                warnMain: '<strong>⚠️ Always review the result.</strong> When <em>keeping</em>, everything inside the box is kept (names, ID numbers, dates, signatures). When <em>removing</em>, everything you don\'t cover is kept: any data you miss will remain visible.',
+                dropText: '📁 Drag your PDF files here or click to select them. When you\'re done, press "Start".',
+                startBtn: 'Start',
+                loadingBtn: 'Loading…',
+                clearBtn: 'Clear list',
+                step2Title: 'Select areas',
+                zoomIn: 'Zoom in', zoomOut: 'Zoom out',
+                undoBtn: '↶ Undo box',
+                skipBtn: 'Skip page',
+                nextKeep: 'Next page →',
+                nextRemove: 'Save page →',
+                actionLabel: 'Action:',
+                actionKeep: 'Keep selection',
+                actionRemove: 'Remove selection',
+                boxesLabel: 'Boxes per page:',
+                progress: (i, n, file, p) => `Page ${i} of ${n} — ${file}, p. ${p}`,
+                statusKeep: (k, n) => n === 1
+                    ? 'Draw a box over the information you want to keep.'
+                    : `Draw up to ${n} boxes over what you want to keep (${k}/${n}). Press "Next page" to continue with the ones you have.`,
+                statusRemove: (k, n) => `Draw up to ${n} box${n > 1 ? 'es' : ''} over the data you want to remove (${k}/${n}). Press "Save page" to continue with the ones you have; with no boxes, the whole page is saved.`,
+                step3Title: 'Review and download',
+                reviewWarn: 'Review every page: what you see here is exactly what the PDF will contain.',
+                summary: (c, p, mb) => `${c} page(s) generated from ${p} page(s) reviewed · ${mb} MB`,
+                noResults: 'No pages were generated. Go back to cropping or load another file.',
+                labelPage: (file, p) => `${file} — p. ${p}`,
+                labelKeep: n => n > 1 ? ` (${n} crops)` : '',
+                labelRemove: n => n === 0 ? ' (whole page)' : ` (${n} area${n > 1 ? 's' : ''} removed)`,
+                downloadBtn: '💾 Save PDF',
+                recropBtn: '✂️ Crop again',
+                newFileBtn: '📁 New file',
+                ignoredNotPdf: name => `Ignored (not a PDF): ${name}`,
+                errPassword: 'is password-protected',
+                errOpen: 'could not be opened (damaged file?)',
+                confirmContinue: (n, list) => `${n} file(s) could not be opened:\n\n${list}\n\nContinue with the rest?`,
+                errCrop: 'Could not generate the image for this page. Please try again.',
+                libError: (libs, extra) => `⛔ Could not load: ${libs}. Make sure these files are in the same folder as index.html and that your browser is up to date.` + (extra ? `\nDetails: ${extra}` : ''),
+                libOld: v => `updated pdf.min.js (found version ${v})`,
+                outputName: 'tiny-crop_output.pdf',
+                githubLink: 'View on GitHub',
+            },
+        };
 
+        let lang = 'es';
+        try { lang = localStorage.getItem('tinycrop-lang') || ''; } catch { lang = ''; }
+        if (!I18N[lang]) lang = (navigator.language || 'es').toLowerCase().startsWith('es') ? 'es' : 'en';
+        const t = (key, ...args) => {
+            const v = I18N[lang][key];
+            return typeof v === 'function' ? v(...args) : v;
+        };
+
+        // =====================================================================
+        // Configuración
+        // =====================================================================
+        const OUTPUT_DPI = 200;                 // resolución fija del PDF final, independiente de la pantalla
+        const MAX_OUTPUT_PIXELS = 16_000_000;   // tope por imagen (límite de canvas en algunos navegadores)
+        const JPEG_QUALITY = 0.92;
+        const MIN_CROP_CSS_PX = 20;             // tamaño mínimo del recuadro en pantalla
+        const REDACT_COLOR = '#000000';
+
+        // Si alguna librería no cargó, la interfaz sigue respondiendo y se muestra el motivo en pantalla.
+        const missingLibs = [
+            ['pdf.min.js', () => window.pdfjsLib && window.pdfjsLib.getDocument],
+            ['pdf.worker.min.js', () => window.pdfjsWorker && window.pdfjsWorker.WorkerMessageHandler],
+            ['pdf-lib.min.js', () => window.PDFLib && window.PDFLib.PDFDocument],
+            ['FileSaver.min.js', () => typeof window.saveAs === 'function'],
+        ].filter(([, ok]) => { try { return !ok(); } catch { return true; } }).map(([name]) => ({ name }));
+        // Detecta si quedó la versión antigua (vulnerable) de PDF.js
+        if (window.pdfjsLib && window.pdfjsLib.version && parseInt(window.pdfjsLib.version, 10) < 5) {
+            missingLibs.push({ oldVersion: window.pdfjsLib.version });
+        }
+        let libErrorDetail = '';
+
+        function showLibError(extra) {
+            if (extra) libErrorDetail = extra;
+            if (!missingLibs.length && !libErrorDetail) return;
+            const names = missingLibs.map(m => m.name || t('libOld', m.oldVersion)).join(', ');
+            const box = document.getElementById('lib-error');
+            box.textContent = t('libError', names || '?', libErrorDetail);
+            box.classList.remove('hidden');
+        }
+        window.addEventListener('error', e => {
+            if (e.filename && /\.js$/.test(e.filename) && !/index\.html/.test(e.filename)) showLibError(e.message);
+        });
+
+        if (missingLibs.length === 0) {
+            // El worker ya está cargado en la página (window.pdfjsWorker); workerSrc se define por completitud.
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+        }
+
+        // =====================================================================
+        // Estado
+        // =====================================================================
         let accumulatedFiles = [];
-        let workQueue = [];
+        let workQueue = [];          // [{ doc, pageNumber, fileName }]
         let currentTaskIndex = 0;
-        let secureImages = [];
+        let results = [];            // [{ bytes, url, widthPt, heightPt, fileName, pageNumber, action, boxes }]
         let finalPdfBytes = null;
-        const SCALE_FACTOR = 2;
-
-        // Estado de doble recorte
-        let firstCropData = null;   // { x, y, w, h } en coordenadas del canvas real
-        let currentPage = null;     // página PDF.js actual (para background en modo 2 recortes)
-        let currentRenderViewport = null;
+        let userZoomLevel = 1.0;
+        let currentPage = null;
+        let displayScale = 1;        // px CSS por punto PDF en la vista actual
+        let pendingBoxes = [];       // recuadros de la página actual, en puntos PDF (independientes del zoom)
+        let currentRenderTask = null;
+        let busy = false;            // evita acciones mientras se genera una imagen
 
         const canvas = document.getElementById('pdfCanvas');
         const ctx = canvas.getContext('2d');
+        const container = document.getElementById('canvas-container');
         const selectionBox = document.getElementById('selection-box');
-        const firstCropBox = document.getElementById('first-crop-box');
-        let userZoomLevel = 1.0;
+        const fileInput = document.getElementById('fileInput');
+        const dropZone = document.getElementById('drop-zone');
 
-        // --- Helpers de modo de recorte ---
-        function getCropMode() {
-            return parseInt(document.querySelector('input[name="cropMode"]:checked').value);
+        const getMaxBoxes = () => parseInt(document.querySelector('input[name="cropMode"]:checked').value, 10);
+        const getAction = () => document.querySelector('input[name="cropAction"]:checked').value;   // 'keep' | 'remove'
+
+        // =====================================================================
+        // Idioma
+        // =====================================================================
+        function applyLanguage() {
+            document.documentElement.lang = lang;
+            document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+            document.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });  // textos fijos propios
+            document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
+            document.querySelectorAll('#lang-switch button').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+            // Textos dinámicos
+            updateCropStatus();
+            if (workQueue.length) updateProgressBar();
+            if (!document.getElementById('step3').classList.contains('hidden')) renderReview();
+            if (!document.getElementById('lib-error').classList.contains('hidden')) showLibError();
+        }
+
+        document.querySelectorAll('#lang-switch button').forEach(b => b.addEventListener('click', () => {
+            lang = b.dataset.lang;
+            try { localStorage.setItem('tinycrop-lang', lang); } catch { /* sin almacenamiento: no pasa nada */ }
+            applyLanguage();
+        }));
+
+        // =====================================================================
+        // Utilidades de interfaz
+        // =====================================================================
+        function showStep(n) {
+            document.querySelectorAll('.step').forEach(s => s.classList.add('hidden'));
+            document.getElementById('step' + n).classList.remove('hidden');
+        }
+
+        function isPdf(file) {
+            return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+        }
+
+        function canvasToJpegBytes(c) {
+            return new Promise((resolve, reject) => {
+                c.toBlob(async blob => {
+                    if (!blob) return reject(new Error('toBlob failed'));
+                    resolve(new Uint8Array(await blob.arrayBuffer()));
+                }, 'image/jpeg', JPEG_QUALITY);
+            });
         }
 
         function updateProgressBar() {
             const total = workQueue.length;
-            const done = currentTaskIndex;
-            const pct = total === 0 ? 0 : Math.round((done / total) * 100);
-            document.getElementById('progress-label').textContent = `Página ${Math.min(done + 1, total)} de ${total}`;
+            const pct = total === 0 ? 0 : Math.round((currentTaskIndex / total) * 100);
+            const task = workQueue[Math.min(currentTaskIndex, total - 1)];
+            document.getElementById('progress-label').textContent =
+                task ? t('progress', Math.min(currentTaskIndex + 1, total), total, task.fileName, task.pageNumber) : '';
             document.getElementById('progress-bar-fill').style.width = pct + '%';
         }
 
         function updateCropStatus() {
             const statusEl = document.getElementById('crop-status');
             const nextBtn = document.getElementById('nextPageBtn');
-            if (getCropMode() === 2) {
-                nextBtn.classList.remove('hidden');
-                if (firstCropData) {
-                    statusEl.textContent = 'Recorte 1 ✓ — Dibuja el segundo recorte, o presiona "Siguiente Página" para continuar con uno solo.';
-                    statusEl.classList.add('has-first');
-                } else {
-                    statusEl.textContent = 'Dibuja el primer recorte. Puedes hacer hasta 2 por página.';
-                    statusEl.classList.remove('has-first');
-                }
-            } else {
-                nextBtn.classList.add('hidden');
-                statusEl.textContent = 'Dibuja un recuadro sobre la información que deseas conservar.';
-                statusEl.classList.remove('has-first');
-            }
+            const action = getAction(), max = getMaxBoxes(), k = pendingBoxes.length;
+
+            document.getElementById('step2').classList.toggle('mode-remove', action === 'remove');
+            statusEl.textContent = action === 'remove' ? t('statusRemove', k, max) : t('statusKeep', k, max);
+            statusEl.classList.toggle('has-boxes', k > 0);
+
+            // "Siguiente/Guardar página" tiene sentido con varios recuadros, o siempre en modo eliminar
+            nextBtn.textContent = action === 'remove' ? t('nextRemove') : t('nextKeep');
+            nextBtn.classList.toggle('hidden', action === 'keep' && max === 1);
+            document.getElementById('undoBtn').disabled = k === 0;
         }
 
-        // Cuando cambia el radio button, limpiar estado de primer recorte y actualizar UI
-        document.querySelectorAll('input[name="cropMode"]').forEach(r => {
-            r.addEventListener('change', () => {
-                firstCropData = null;
-                firstCropBox.style.display = 'none';
-                updateCropStatus();
+        function drawPendingBoxes() {
+            container.querySelectorAll('.pending-box').forEach(el => el.remove());
+            pendingBoxes.forEach((r, i) => {
+                const el = document.createElement('div');
+                el.className = 'pending-box';
+                el.style.left = (r.x * displayScale) + 'px';
+                el.style.top = (r.y * displayScale) + 'px';
+                el.style.width = (r.w * displayScale) + 'px';
+                el.style.height = (r.h * displayScale) + 'px';
+                const n = document.createElement('span');
+                n.textContent = i + 1;
+                el.append(n);
+                container.append(el);
             });
-        });
+        }
 
-        // --- Carga de archivos ---
-        document.getElementById('drop-zone').onclick = () => {
-            let i = document.createElement('input'); i.type='file'; i.multiple=true; i.onchange=(e)=>handleFiles(e.target.files); i.click();
-        };
+        function clearPendingBoxes() {
+            pendingBoxes = [];
+            drawPendingBoxes();
+            updateCropStatus();
+        }
+
+        // Cambiar acción o número de recuadros reinicia los recuadros de la página actual
+        document.querySelectorAll('input[name="cropMode"], input[name="cropAction"]').forEach(r => r.addEventListener('change', clearPendingBoxes));
+
+        // =====================================================================
+        // Carga de archivos (clic y arrastre)
+        // =====================================================================
+        dropZone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+        fileInput.addEventListener('change', () => { handleFiles(fileInput.files); fileInput.value = ''; });
+
+        dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', e => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            handleFiles(e.dataTransfer.files);
+        });
+        // Evita que soltar un archivo fuera de la zona haga que el navegador abra el PDF y abandone la página
+        window.addEventListener('dragover', e => e.preventDefault());
+        window.addEventListener('drop', e => e.preventDefault());
 
         function handleFiles(files) {
-            accumulatedFiles = [...accumulatedFiles, ...Array.from(files)];
-            const list = document.getElementById('file-list');
-            list.style.display = 'block';
-            list.innerHTML = accumulatedFiles.map(f => `<div class="file-item">📄 ${f.name}</div>`).join('');
-            document.getElementById('actions').classList.remove('hidden');
+            const msgs = [];
+            for (const f of Array.from(files)) {
+                if (!isPdf(f)) { msgs.push(t('ignoredNotPdf', f.name)); continue; }
+                const dup = accumulatedFiles.some(a => a.name === f.name && a.size === f.size && a.lastModified === f.lastModified);
+                if (!dup) accumulatedFiles.push(f);
+            }
+            document.getElementById('load-messages').textContent = msgs.join('\n');
+            renderFileList();
         }
 
-        document.getElementById('startBtn').onclick = async () => {
-            for (let file of accumulatedFiles) {
-                const data = await file.arrayBuffer();
-                const doc = await pdfjsLib.getDocument({data}).promise;
-                for (let p = 1; p <= doc.numPages; p++) {
-                    workQueue.push({ doc, pageNumber: p });
-                }
-            }
-            showStep(2);
-            document.getElementById('work-area').style.display = 'flex';
-            updateProgressBar();
-            updateCropStatus();
-            loadPage();
+        function renderFileList() {
+            const list = document.getElementById('file-list');
+            list.replaceChildren(...accumulatedFiles.map(f => {
+                const d = document.createElement('div');
+                d.className = 'file-item';
+                d.textContent = '📄 ' + f.name;
+                return d;
+            }));
+            list.style.display = accumulatedFiles.length ? 'block' : 'none';
+            document.getElementById('actions').classList.toggle('hidden', accumulatedFiles.length === 0);
+        }
+
+        document.getElementById('clearFilesBtn').onclick = () => {
+            accumulatedFiles = [];
+            document.getElementById('load-messages').textContent = '';
+            renderFileList();
         };
 
+        document.getElementById('startBtn').onclick = async () => {
+            if (missingLibs.length) { showLibError(); return; }
+            const startBtn = document.getElementById('startBtn');
+            startBtn.disabled = true;
+            startBtn.textContent = t('loadingBtn');
+            workQueue = [];
+            const errors = [];
+
+            for (const file of accumulatedFiles) {
+                try {
+                    const data = await file.arrayBuffer();
+                    // isEvalSupported: false — defensa adicional contra PDFs maliciosos (CVE-2024-4367)
+                    const doc = await pdfjsLib.getDocument({ data, isEvalSupported: false, enableXfa: false }).promise;
+                    for (let p = 1; p <= doc.numPages; p++) workQueue.push({ doc, pageNumber: p, fileName: file.name });
+                } catch (err) {
+                    errors.push(`${file.name}: ${err && err.name === 'PasswordException' ? t('errPassword') : t('errOpen')}`);
+                }
+            }
+
+            startBtn.disabled = false;
+            startBtn.textContent = t('startBtn');
+            document.getElementById('load-messages').textContent = errors.join('\n');
+
+            if (workQueue.length === 0) return;
+            if (errors.length && !confirm(t('confirmContinue', errors.length, errors.join('\n')))) return;
+
+            startCropping();
+        };
+
+        function startCropping() {
+            results.forEach(r => URL.revokeObjectURL(r.url));
+            results = [];
+            finalPdfBytes = null;
+            currentTaskIndex = 0;
+            userZoomLevel = 1.0;
+            showStep(2);
+            loadPage();
+        }
+
+        // =====================================================================
+        // Página actual
+        // =====================================================================
         async function loadPage() {
             if (currentTaskIndex >= workQueue.length) {
                 await generateFinalPdf();
                 return;
             }
-
-            // Resetear estado de primer recorte al cargar nueva página
-            firstCropData = null;
-            firstCropBox.style.display = 'none';
-            updateCropStatus();
+            clearPendingBoxes();
             updateProgressBar();
-
             const task = workQueue[currentTaskIndex];
-            const page = await task.doc.getPage(task.pageNumber);
-            currentPage = page;
-
-            const container = document.getElementById('canvas-container');
-            const containerWidth = container.parentElement.clientWidth * 0.85;
-            const containerHeight = window.innerHeight * 0.6;
-
-            const viewport = page.getViewport({ scale: 1.0 });
-            const scaleX = containerWidth / viewport.width;
-            const scaleY = containerHeight / viewport.height;
-            const fitScaleVisual = Math.min(scaleX, scaleY) * userZoomLevel;
-            const renderScale = fitScaleVisual * SCALE_FACTOR;
-
-            const visualViewport = page.getViewport({ scale: fitScaleVisual });
-            const renderViewport = page.getViewport({ scale: renderScale });
-            currentRenderViewport = renderViewport;
-
-            canvas.width = renderViewport.width;
-            canvas.height = renderViewport.height;
-            canvas.style.width = visualViewport.width + "px";
-            canvas.style.height = visualViewport.height + "px";
-
-            await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
+            currentPage = await task.doc.getPage(task.pageNumber);
+            await renderDisplay();
         }
 
-        // --- Dibujo de selección ---
-        let startX, startY, isDrawing = false;
+        // Dibuja la página en pantalla. Solo afecta la vista; los recuadros se guardan en puntos PDF.
+        async function renderDisplay() {
+            if (!currentPage) return;
+            if (currentRenderTask) { currentRenderTask.cancel(); currentRenderTask = null; }
 
-        canvas.onmousedown = (e) => {
-            isDrawing = true;
-            const r = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / r.width;
-            const scaleY = canvas.height / r.height;
-            startX = (e.clientX - r.left) * scaleX;
-            startY = (e.clientY - r.top) * scaleY;
-            selectionBox.style.display = 'block';
-        };
+            const availW = container.parentElement.clientWidth * 0.95;
+            const availH = window.innerHeight * 0.65;
+            const base = currentPage.getViewport({ scale: 1 });
+            displayScale = Math.min(availW / base.width, availH / base.height) * userZoomLevel;
 
-        window.onmousemove = (e) => {
-            if (!isDrawing) return;
-            const r = canvas.getBoundingClientRect();
-            const curX = (e.clientX - r.left);
-            const curY = (e.clientY - r.top);
-            const visualStartX = startX / (canvas.width / r.width);
-            const visualStartY = startY / (canvas.height / r.height);
+            const dpr = window.devicePixelRatio || 1;
+            const viewport = currentPage.getViewport({ scale: displayScale * dpr });
+            canvas.width = Math.floor(viewport.width);
+            canvas.height = Math.floor(viewport.height);
+            canvas.style.width = Math.floor(base.width * displayScale) + 'px';
+            canvas.style.height = Math.floor(base.height * displayScale) + 'px';
 
-            selectionBox.style.width = Math.abs(curX - visualStartX) + 'px';
-            selectionBox.style.height = Math.abs(curY - visualStartY) + 'px';
-            selectionBox.style.left = Math.min(curX, visualStartX) + 'px';
-            selectionBox.style.top = Math.min(curY, visualStartY) + 'px';
-        };
+            drawPendingBoxes();
 
-        window.onmouseup = async (e) => {
-            if (!isDrawing) return;
-            isDrawing = false;
-            const r = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / r.width;
-            const scaleY = canvas.height / r.height;
-            const endX = (e.clientX - r.left) * scaleX;
-            const endY = (e.clientY - r.top) * scaleY;
-            selectionBox.style.display = 'none';
+            const task = currentPage.render({ canvas, canvasContext: ctx, viewport });
+            currentRenderTask = task;
+            try {
+                await task.promise;
+            } catch (err) {
+                if (err && err.name !== 'RenderingCancelledException') console.error(err);
+            } finally {
+                if (currentRenderTask === task) currentRenderTask = null;
+            }
+        }
 
-            const w = Math.abs(endX - startX);
-            const h = Math.abs(endY - startY);
-            const x = Math.min(startX, endX);
-            const y = Math.min(startY, endY);
+        // Renderiza una zona de la página (en puntos PDF) a OUTPUT_DPI, sobre fondo blanco.
+        async function renderRegion(page, bx, by, bw, bh) {
+            let scale = OUTPUT_DPI / 72;
+            if (bw * bh * scale * scale > MAX_OUTPUT_PIXELS) scale = Math.sqrt(MAX_OUTPUT_PIXELS / (bw * bh));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(bw * scale));
+            c.height = Math.max(1, Math.round(bh * scale));
+            const cctx = c.getContext('2d');
+            cctx.fillStyle = 'white';
+            cctx.fillRect(0, 0, c.width, c.height);
+            const viewport = page.getViewport({ scale, offsetX: -bx * scale, offsetY: -by * scale });
+            await page.render({ canvas: c, canvasContext: cctx, viewport }).promise;
+            return { canvas: c, ctx: cctx, scale };
+        }
 
-            if (w < 20 || h < 20) return;
+        // Modo "conservar": solo el área que envuelve los recuadros; fuera de ellos, blanco.
+        async function buildKeepImage(page, rects) {
+            const bx = Math.min(...rects.map(r => r.x));
+            const by = Math.min(...rects.map(r => r.y));
+            const bw = Math.max(...rects.map(r => r.x + r.w)) - bx;
+            const bh = Math.max(...rects.map(r => r.y + r.h)) - by;
+            const { canvas: rc, scale } = await renderRegion(page, bx, by, bw, bh);
 
-            const mode = getCropMode();
-
-            if (mode === 1) {
-                // Modo 1: recorte directo, avanzar
-                const crop = extractCrop(x, y, w, h);
-                secureImages.push({ type: 'single', dataUrl: crop });
-                currentTaskIndex++;
-                loadPage();
-
-            } else {
-                // Modo 2
-                if (!firstCropData) {
-                    // Guardar primer recorte y mostrar su borde persistente
-                    firstCropData = { x, y, w, h };
-                    showFirstCropBox(x, y, w, h, r);
-                    updateCropStatus();
-                } else {
-                    // Segundo recorte: combinar con el primero y avanzar
-                    await commitDualCrop(firstCropData, { x, y, w, h });
-                    currentTaskIndex++;
-                    loadPage();
+            let out = rc;
+            if (rects.length > 1) {
+                out = document.createElement('canvas');
+                out.width = rc.width;
+                out.height = rc.height;
+                const octx = out.getContext('2d');
+                octx.fillStyle = 'white';
+                octx.fillRect(0, 0, out.width, out.height);
+                for (const r of rects) {
+                    const sx = Math.round((r.x - bx) * scale), sy = Math.round((r.y - by) * scale);
+                    const sw = Math.round(r.w * scale), sh = Math.round(r.h * scale);
+                    octx.drawImage(rc, sx, sy, sw, sh, sx, sy, sw, sh);
                 }
             }
-        };
-
-        function showFirstCropBox(x, y, w, h, r) {
-            const scaleX = canvas.width / r.width;
-            const scaleY = canvas.height / r.height;
-            firstCropBox.style.left = (x / scaleX) + 'px';
-            firstCropBox.style.top = (y / scaleY) + 'px';
-            firstCropBox.style.width = (w / scaleX) + 'px';
-            firstCropBox.style.height = (h / scaleY) + 'px';
-            firstCropBox.style.display = 'block';
+            const bytes = await canvasToJpegBytes(out);
+            rc.width = rc.height = 0;
+            if (out !== rc) out.width = out.height = 0;
+            return { bytes, widthPt: bw, heightPt: bh };
         }
 
-        function extractCrop(x, y, w, h) {
-            const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = w;
-            tempCanvas.height = h;
-            tempCanvas.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, w, h);
-            return tempCanvas.toDataURL('image/jpeg', 0.92);
-        }
-
-        async function commitDualCrop(crop1, crop2) {
-            // Crear un canvas del tamaño completo de la página (alta resolución)
-            // Renderizar el fondo completo de la página
-            const bgCanvas = document.createElement('canvas');
-            bgCanvas.width = canvas.width;
-            bgCanvas.height = canvas.height;
-            const bgCtx = bgCanvas.getContext('2d');
-
-            // Pintar el fondo con el render ya existente en canvas
-            bgCtx.drawImage(canvas, 0, 0);
-
-            // Crear canvas de salida del mismo tamaño
-            const outCanvas = document.createElement('canvas');
-            outCanvas.width = canvas.width;
-            outCanvas.height = canvas.height;
-            const outCtx = outCanvas.getContext('2d');
-
-            // Fondo: copiar toda la página como base
-            outCtx.drawImage(bgCanvas, 0, 0);
-
-            // Enmascarar todo EXCEPTO los dos recortes
-            // Estrategia: pintar un overlay opaco encima de todo y luego
-            // "borrar" (destination-out) las zonas de los recortes para que
-            // se vea el fondo original debajo.
-            const maskCanvas = document.createElement('canvas');
-            maskCanvas.width = canvas.width;
-            maskCanvas.height = canvas.height;
-            const maskCtx = maskCanvas.getContext('2d');
-
-            // Overlay negro/blanco sobre toda la página
-            maskCtx.fillStyle = 'white';
-            maskCtx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
-
-            // "Abrir ventanas" en los recortes usando destination-out
-            maskCtx.globalCompositeOperation = 'destination-out';
-            maskCtx.fillStyle = 'black';
-            maskCtx.fillRect(crop1.x, crop1.y, crop1.w, crop1.h);
-            maskCtx.fillRect(crop2.x, crop2.y, crop2.w, crop2.h);
-
-            // Aplicar la máscara sobre el canvas de salida
-            outCtx.drawImage(maskCanvas, 0, 0);
-
-            secureImages.push({ type: 'dual', dataUrl: outCanvas.toDataURL('image/jpeg', 0.92) });
-        }
-
-        // Botón "Siguiente Página": avanza con lo que haya (0 o 1 recorte)
-        document.getElementById('nextPageBtn').onclick = async () => {
-            if (firstCropData) {
-                // Hay un primer recorte: guardarlo solo
-                const crop = extractCrop(firstCropData.x, firstCropData.y, firstCropData.w, firstCropData.h);
-                secureImages.push({ type: 'single', dataUrl: crop });
+        // Modo "eliminar": la página completa, con los recuadros pintados de negro sobre la imagen.
+        // Como el resultado es una imagen, el texto bajo los recuadros no existe en el PDF final.
+        async function buildRemoveImage(page, rects) {
+            const base = page.getViewport({ scale: 1 });
+            const { canvas: rc, ctx: rctx, scale } = await renderRegion(page, 0, 0, base.width, base.height);
+            rctx.fillStyle = REDACT_COLOR;
+            for (const r of rects) {
+                // Redondeo hacia afuera para no dejar bordes de píxeles sin cubrir
+                const x0 = Math.floor(r.x * scale), y0 = Math.floor(r.y * scale);
+                const x1 = Math.ceil((r.x + r.w) * scale), y1 = Math.ceil((r.y + r.h) * scale);
+                rctx.fillRect(x0, y0, x1 - x0, y1 - y0);
             }
-            // Si no hay ningún recorte, se omite la página (igual que "Omitir")
-            currentTaskIndex++;
-            loadPage();
-        };
-
-        document.getElementById('skipPageBtn').onclick = () => {
-            firstCropData = null;
-            currentTaskIndex++;
-            loadPage();
-        };
-
-        document.getElementById('zoomInBtn').onclick = () => {
-            userZoomLevel = Math.min(userZoomLevel * 1.2, 3.0);
-            loadPage();
-        };
-
-        document.getElementById('zoomOutBtn').onclick = () => {
-            userZoomLevel = Math.max(userZoomLevel / 1.2, 0.5);
-            loadPage();
-        };
-
-        // --- Generación del PDF final ---
-        async function generateFinalPdf() {
-            const { PDFDocument } = PDFLib;
-            const pdfDoc = await PDFDocument.create();
-
-            for (let item of secureImages) {
-                const img = await pdfDoc.embedJpg(item.dataUrl);
-                const page = pdfDoc.addPage([img.width / SCALE_FACTOR, img.height / SCALE_FACTOR]);
-                page.drawImage(img, { x: 0, y: 0, width: img.width / SCALE_FACTOR, height: img.height / SCALE_FACTOR });
-            }
-
-            finalPdfBytes = await pdfDoc.save();
-            showStep(3);
+            const bytes = await canvasToJpegBytes(rc);
+            rc.width = rc.height = 0;
+            return { bytes, widthPt: base.width, heightPt: base.height };
         }
 
-        // --- Envío a Gemini ---
-        document.getElementById('sendBtn').onclick = async () => {
-            const key = document.getElementById('apiKeyInput').value;
-            if(!key) return alert("Ingresa la API Key");
-            const model = document.getElementById('modelSelect').value;
-            document.getElementById('loading-spinner').style.display = 'block';
-            const base64 = btoa(new Uint8Array(finalPdfBytes).reduce((d, b) => d + String.fromCharCode(b), ''));
+        async function commitPage(action, rects) {
+            busy = true;
             try {
-                const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ contents: [{ parts: [{ text: document.getElementById('promptInput').value }, { inline_data: { mime_type: "application/pdf", data: base64 } }] }] })
-                });
-                const d = await r.json();
-                document.getElementById('gemini-response').value = d.candidates[0].content.parts[0].text;
-                document.getElementById('response-area').classList.remove('hidden');
-            } catch (e) { alert("Error de conexión"); }
-            finally { document.getElementById('loading-spinner').style.display = 'none'; }
-        };
-
-        document.getElementById('recropBtn').onclick = () => {
-            secureImages = [];
-            currentTaskIndex = 0;
-            userZoomLevel = 1.0;
-            firstCropData = null;
-            showStep(2);
-            document.getElementById('work-area').style.display = 'flex';
-            updateProgressBar();
-            updateCropStatus();
-            loadPage();
-        };
-
-        document.getElementById('newFileBtn').onclick = () => { location.reload(); };
-
-        document.getElementById('downloadBtn').onclick = () => saveAs(new Blob([finalPdfBytes]), "anonimizado_ultra.pdf");
-
-        function handlePromptDrop(e) {
-            e.preventDefault();
-            document.getElementById('prompt-drop-zone').style.borderColor = '#444';
-            const file = e.dataTransfer.files[0];
-            if (file) handlePromptFile(file);
+                const task = workQueue[currentTaskIndex];
+                const img = action === 'remove'
+                    ? await buildRemoveImage(currentPage, rects)
+                    : await buildKeepImage(currentPage, rects);
+                img.url = URL.createObjectURL(new Blob([img.bytes], { type: 'image/jpeg' }));
+                Object.assign(img, { fileName: task.fileName, pageNumber: task.pageNumber, action, boxes: rects.length });
+                results.push(img);
+                return true;
+            } catch (err) {
+                console.error(err);
+                alert(t('errCrop'));
+                return false;
+            } finally {
+                busy = false;
+            }
         }
 
-        function handlePromptFile(file) {
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                document.getElementById('promptInput').value = e.target.result;
-                document.getElementById('prompt-drop-zone').innerHTML = `✅ Prompt cargado: <span style="color:#00ffcc">${file.name}</span>`;
+        async function advance() {
+            currentTaskIndex++;
+            await loadPage();
+        }
+
+        // =====================================================================
+        // Dibujo de recuadros (mouse, lápiz y pantallas táctiles)
+        // =====================================================================
+        let drawing = null;   // { startX, startY } en px CSS relativos al canvas
+
+        function pointerPos(e) {
+            const r = canvas.getBoundingClientRect();
+            return {
+                x: Math.min(Math.max(e.clientX - r.left, 0), r.width),
+                y: Math.min(Math.max(e.clientY - r.top, 0), r.height),
             };
-            reader.readAsText(file);
         }
 
-        function showStep(n) {
-            document.querySelectorAll('.step').forEach(s => s.classList.add('hidden'));
-            document.getElementById('step'+n).classList.remove('hidden');
+        canvas.addEventListener('pointerdown', e => {
+            if (busy || e.button !== 0) return;
+            e.preventDefault();
+            canvas.setPointerCapture(e.pointerId);
+            const p = pointerPos(e);
+            drawing = { startX: p.x, startY: p.y };
+            selectionBox.style.left = p.x + 'px';
+            selectionBox.style.top = p.y + 'px';
+            selectionBox.style.width = selectionBox.style.height = '0px';
+            selectionBox.style.display = 'block';
+        });
+
+        canvas.addEventListener('pointermove', e => {
+            if (!drawing) return;
+            const p = pointerPos(e);
+            selectionBox.style.left = Math.min(p.x, drawing.startX) + 'px';
+            selectionBox.style.top = Math.min(p.y, drawing.startY) + 'px';
+            selectionBox.style.width = Math.abs(p.x - drawing.startX) + 'px';
+            selectionBox.style.height = Math.abs(p.y - drawing.startY) + 'px';
+        });
+
+        canvas.addEventListener('pointercancel', () => { drawing = null; selectionBox.style.display = 'none'; });
+
+        canvas.addEventListener('pointerup', async e => {
+            if (!drawing) return;
+            const p = pointerPos(e);
+            const { startX, startY } = drawing;
+            drawing = null;
+            selectionBox.style.display = 'none';
+
+            const wCss = Math.abs(p.x - startX), hCss = Math.abs(p.y - startY);
+            if (wCss < MIN_CROP_CSS_PX || hCss < MIN_CROP_CSS_PX) return;
+
+            // Coordenadas en puntos PDF: no dependen del zoom ni de la pantalla
+            pendingBoxes.push({
+                x: Math.min(p.x, startX) / displayScale,
+                y: Math.min(p.y, startY) / displayScale,
+                w: wCss / displayScale,
+                h: hCss / displayScale,
+            });
+            drawPendingBoxes();
+            updateCropStatus();
+
+            // Al completar el número de recuadros elegido, se guarda la página y se avanza
+            if (pendingBoxes.length >= getMaxBoxes()) {
+                if (await commitPage(getAction(), pendingBoxes)) await advance();
+            }
+        });
+
+        // =====================================================================
+        // Navegación
+        // =====================================================================
+        document.getElementById('nextPageBtn').onclick = async () => {
+            if (busy) return;
+            const action = getAction();
+            // Conservar sin recuadros = no hay nada que guardar (equivale a omitir).
+            // Eliminar sin recuadros = se guarda la página completa.
+            if (action === 'remove' || pendingBoxes.length > 0) {
+                if (!(await commitPage(action, pendingBoxes))) return;
+            }
+            await advance();
+        };
+
+        document.getElementById('undoBtn').onclick = () => {
+            if (busy || !pendingBoxes.length) return;
+            pendingBoxes.pop();
+            drawPendingBoxes();
+            updateCropStatus();
+        };
+
+        document.getElementById('skipPageBtn').onclick = async () => {
+            if (busy) return;
+            await advance();
+        };
+
+        document.getElementById('zoomInBtn').onclick = () => { userZoomLevel = Math.min(userZoomLevel * 1.2, 3.0); renderDisplay(); };
+        document.getElementById('zoomOutBtn').onclick = () => { userZoomLevel = Math.max(userZoomLevel / 1.2, 0.5); renderDisplay(); };
+
+        let resizeTimer = null;
+        window.addEventListener('resize', () => {
+            if (document.getElementById('step2').classList.contains('hidden')) return;
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(renderDisplay, 200);
+        });
+
+        // =====================================================================
+        // PDF final y revisión
+        // =====================================================================
+        function renderReview() {
+            const grid = document.getElementById('review-grid');
+            grid.replaceChildren(...results.map((r, i) => {
+                const item = document.createElement('div');
+                item.className = 'review-item';
+                const img = document.createElement('img');
+                img.src = r.url;
+                img.alt = '#' + (i + 1);
+                const cap = document.createElement('div');
+                const suffix = r.action === 'remove' ? t('labelRemove', r.boxes) : t('labelKeep', r.boxes);
+                cap.textContent = `${i + 1}. ${t('labelPage', r.fileName, r.pageNumber)}${suffix}`;
+                item.append(img, cap);
+                return item;
+            }));
+            document.getElementById('review-summary').textContent = results.length === 0
+                ? t('noResults')
+                : t('summary', results.length, workQueue.length, (finalPdfBytes.length / 1024 / 1024).toFixed(2));
         }
+
+        async function generateFinalPdf() {
+            currentPage = null;
+            const downloadBtn = document.getElementById('downloadBtn');
+
+            if (results.length === 0) {
+                finalPdfBytes = null;
+                downloadBtn.disabled = true;
+            } else {
+                const { PDFDocument } = PDFLib;
+                // updateMetadata: false → sin productor, fechas ni otros metadatos en el PDF generado
+                const pdfDoc = await PDFDocument.create({ updateMetadata: false });
+                for (const r of results) {
+                    const img = await pdfDoc.embedJpg(r.bytes);
+                    // Tamaño de página = tamaño físico real en el documento original
+                    const page = pdfDoc.addPage([r.widthPt, r.heightPt]);
+                    page.drawImage(img, { x: 0, y: 0, width: r.widthPt, height: r.heightPt });
+                }
+                finalPdfBytes = await pdfDoc.save();
+                downloadBtn.disabled = false;
+            }
+            showStep(3);
+            renderReview();
+        }
+
+        document.getElementById('downloadBtn').onclick = () => {
+            if (finalPdfBytes) saveAs(new Blob([finalPdfBytes], { type: 'application/pdf' }), t('outputName'));
+        };
+
+        document.getElementById('recropBtn').onclick = () => startCropping();
+        document.getElementById('newFileBtn').onclick = () => location.reload();
+
+        // =====================================================================
+        // Inicio
+        // =====================================================================
+        // El pie de página está después de este script: se traduce cuando el documento terminó de cargar
+        document.addEventListener('DOMContentLoaded', () => {
+            applyLanguage();
+            if (missingLibs.length) showLibError();
+        });
     </script>
 
     <footer style="margin-top: 40px; padding: 20px; text-align: center; font-size: 0.85em;">
@@ -557,7 +839,7 @@
                          .51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48
                          0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
             </svg>
-            Ver en GitHub
+            <span data-i18n="githubLink">Ver en GitHub</span>
         </a>
     </footer>
 </body>
