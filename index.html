@@ -47,6 +47,9 @@
         .btn-skip { background: #555; color: white; }
         .btn-next { background: #00aaff; color: #1a1a1a; }
         .btn-small { padding: 8px 14px; }
+        .btn.attention { box-shadow: 0 0 0 3px rgba(0,170,255,0.35); animation: pulse 1.6s ease-in-out infinite; }
+        @keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(0,170,255,0.12); } }
+        @media (prefers-reduced-motion: reduce) { .btn.attention { animation: none; } }
 
         .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
         .toolbar-group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -147,7 +150,7 @@
                 <span class="option-label" data-i18n="boxesLabel"></span>
                 <label><input type="radio" name="cropMode" value="1" checked> 1</label>
                 <label><input type="radio" name="cropMode" value="2"> 2</label>
-                <label><input type="radio" name="cropMode" value="3"> 3</label>
+                <label data-i18n-title="boxesManyTitle"><input type="radio" name="cropMode" value="many"> 3+</label>
             </div>
 
             <div id="progress-container">
@@ -193,7 +196,7 @@
                 infoRemove: '<strong>Eliminar lo seleccionado:</strong> lo que encuadras se tapa en negro y se conserva el resto de la página.',
                 infoRaster: '<strong>Sin rastros:</strong> el resultado se convierte en imagen (200 ppp), por lo que desaparecen las capas de texto ocultas, el contenido tapado y los metadatos del documento original.',
                 infoLocal: '<strong>Procesamiento local:</strong> todo ocurre en tu navegador. Ningún archivo se envía a ningún servidor.',
-                infoLimit: '<strong>Limitaciones:</strong> hasta tres recuadros por página. El PDF final es una imagen (sin texto seleccionable).',
+                infoLimit: '<strong>Recuadros por página:</strong> 1, 2 o 3+ (todos los que necesites). <strong>Limitación:</strong> el PDF final es una imagen (sin texto seleccionable).',
                 warnMain: '<strong>⚠️ Revisa siempre el resultado.</strong> Al <em>conservar</em>, todo lo que quede dentro del recuadro se mantiene (nombres, ID, fechas, firmas). Al <em>eliminar</em>, todo lo que no tapes se mantiene: un dato que se te escape quedará visible.',
                 dropText: '📁 Arrastra tus archivos PDF aquí o haz clic para seleccionarlos. Cuando termines, presiona "Comenzar".',
                 startBtn: 'Comenzar',
@@ -209,11 +212,16 @@
                 actionKeep: 'Conservar lo seleccionado',
                 actionRemove: 'Eliminar lo seleccionado',
                 boxesLabel: 'Recuadros por página:',
+                boxesManyTitle: '3 o más: dibuja todos los que necesites y avanza con el botón',
                 progress: (i, n, file, p) => `Página ${i} de ${n} — ${file}, pág. ${p}`,
                 statusKeep: (k, n) => n === 1
                     ? 'Dibuja un recuadro sobre la información que deseas conservar.'
-                    : `Dibuja hasta ${n} recuadros sobre lo que deseas conservar (${k}/${n}). Presiona "Siguiente página" para continuar con los que tengas.`,
-                statusRemove: (k, n) => `Dibuja hasta ${n} recuadro${n > 1 ? 's' : ''} sobre los datos que deseas eliminar (${k}/${n}). Presiona "Guardar página" para continuar con los que tengas; sin recuadros, la página se guarda completa.`,
+                    : n === Infinity
+                        ? `Dibuja todos los recuadros que necesites sobre lo que deseas conservar (${k} dibujado${k === 1 ? '' : 's'}). Cuando termines, presiona "Siguiente página".`
+                        : `Dibuja hasta ${n} recuadros sobre lo que deseas conservar (${k}/${n}). Presiona "Siguiente página" para continuar con los que tengas.`,
+                statusRemove: (k, n) => n === Infinity
+                    ? `Dibuja todos los recuadros que necesites sobre los datos que deseas eliminar (${k} dibujado${k === 1 ? '' : 's'}). Cuando termines, presiona "Guardar página"; sin recuadros, la página se guarda completa.`
+                    : `Dibuja hasta ${n} recuadro${n > 1 ? 's' : ''} sobre los datos que deseas eliminar (${k}/${n}). Presiona "Guardar página" para continuar con los que tengas; sin recuadros, la página se guarda completa.`,
                 step3Title: 'Revisar y descargar',
                 reviewWarn: 'Revisa cada página: lo que ves aquí es exactamente lo que contendrá el PDF.',
                 summary: (c, p, mb) => `${c} página(s) generada(s) a partir de ${p} página(s) revisada(s) · ${mb} MB`,
@@ -242,7 +250,7 @@
                 infoRemove: '<strong>Remove selection:</strong> what you frame is blacked out and the rest of the page is kept.',
                 infoRaster: '<strong>No traces:</strong> the result is converted to an image (200 dpi), so hidden text layers, covered content and the original document\'s metadata are gone.',
                 infoLocal: '<strong>Local processing:</strong> everything happens in your browser. No file is sent to any server.',
-                infoLimit: '<strong>Limitations:</strong> up to three boxes per page. The final PDF is an image (no selectable text).',
+                infoLimit: '<strong>Boxes per page:</strong> 1, 2 or 3+ (as many as you need). <strong>Limitation:</strong> the final PDF is an image (no selectable text).',
                 warnMain: '<strong>⚠️ Always review the result.</strong> When <em>keeping</em>, everything inside the box is kept (names, ID numbers, dates, signatures). When <em>removing</em>, everything you don\'t cover is kept: any data you miss will remain visible.',
                 dropText: '📁 Drag your PDF files here or click to select them. When you\'re done, press "Start".',
                 startBtn: 'Start',
@@ -258,11 +266,16 @@
                 actionKeep: 'Keep selection',
                 actionRemove: 'Remove selection',
                 boxesLabel: 'Boxes per page:',
+                boxesManyTitle: '3 or more: draw as many as you need and move on with the button',
                 progress: (i, n, file, p) => `Page ${i} of ${n} — ${file}, p. ${p}`,
                 statusKeep: (k, n) => n === 1
                     ? 'Draw a box over the information you want to keep.'
-                    : `Draw up to ${n} boxes over what you want to keep (${k}/${n}). Press "Next page" to continue with the ones you have.`,
-                statusRemove: (k, n) => `Draw up to ${n} box${n > 1 ? 'es' : ''} over the data you want to remove (${k}/${n}). Press "Save page" to continue with the ones you have; with no boxes, the whole page is saved.`,
+                    : n === Infinity
+                        ? `Draw as many boxes as you need over what you want to keep (${k} drawn). When you're done, press "Next page".`
+                        : `Draw up to ${n} boxes over what you want to keep (${k}/${n}). Press "Next page" to continue with the ones you have.`,
+                statusRemove: (k, n) => n === Infinity
+                    ? `Draw as many boxes as you need over the data you want to remove (${k} drawn). When you're done, press "Save page"; with no boxes, the whole page is saved.`
+                    : `Draw up to ${n} box${n > 1 ? 'es' : ''} over the data you want to remove (${k}/${n}). Press "Save page" to continue with the ones you have; with no boxes, the whole page is saved.`,
                 step3Title: 'Review and download',
                 reviewWarn: 'Review every page: what you see here is exactly what the PDF will contain.',
                 summary: (c, p, mb) => `${c} page(s) generated from ${p} page(s) reviewed · ${mb} MB`,
@@ -354,7 +367,11 @@
         const fileInput = document.getElementById('fileInput');
         const dropZone = document.getElementById('drop-zone');
 
-        const getMaxBoxes = () => parseInt(document.querySelector('input[name="cropMode"]:checked').value, 10);
+        // "many" (opción 3+): sin límite de recuadros; la página solo avanza con el botón "Siguiente/Guardar página"
+        const getMaxBoxes = () => {
+            const v = document.querySelector('input[name="cropMode"]:checked').value;
+            return v === 'many' ? Infinity : parseInt(v, 10);
+        };
         const getAction = () => document.querySelector('input[name="cropAction"]:checked').value;   // 'keep' | 'remove'
 
         // =====================================================================
@@ -421,6 +438,8 @@
             // "Siguiente/Guardar página" tiene sentido con varios recuadros, o siempre en modo eliminar
             nextBtn.textContent = action === 'remove' ? t('nextRemove') : t('nextKeep');
             nextBtn.classList.toggle('hidden', action === 'keep' && max === 1);
+            // Con 3+, a partir del tercer recuadro se destaca el botón: la página no avanza sola
+            nextBtn.classList.toggle('attention', max === Infinity && k >= 3);
             document.getElementById('undoBtn').disabled = k === 0;
         }
 
@@ -720,7 +739,8 @@
             drawPendingBoxes();
             updateCropStatus();
 
-            // Al completar el número de recuadros elegido, se guarda la página y se avanza
+            // Al completar el número de recuadros elegido, se guarda la página y se avanza.
+            // Con la opción 3+ (sin límite) nunca se avanza solo: el usuario presiona "Siguiente/Guardar página".
             if (pendingBoxes.length >= getMaxBoxes()) {
                 if (await commitPage(getAction(), pendingBoxes)) await advance();
             }

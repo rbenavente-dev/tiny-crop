@@ -19,13 +19,13 @@ Standard PDF "redaction" (black bars) often leaves hidden text that Large Langua
 - **No metadata:** the generated PDF has no producer, dates or other document metadata.
 - **100% local:** no files are uploaded; everything runs in the browser, including when opened directly from disk.
 - **Review step:** all generated pages are shown before downloading.
-- Up to three boxes per page, with undo; works with mouse, pen and touch screens; drag-and-drop or file picker.
+- 1, 2 or 3+ boxes per page (with 3+, draw as many as you need and move on with the "Next page" button), with undo; works with mouse, pen and touch screens; drag-and-drop or file picker.
 - Password-protected or damaged PDFs are reported and skipped.
 
 ## How to use
 
 1. Load your PDFs (drag them onto the page or click to select).
-2. Choose the action (keep or remove) and the number of boxes per page (1–3).
+2. Choose the action (keep or remove) and the number of boxes per page (1, 2 or 3+).
 3. Draw the boxes, or skip the page.
 4. Review the result and download the PDF.
 
